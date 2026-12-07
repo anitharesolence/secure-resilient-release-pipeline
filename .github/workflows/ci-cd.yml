@@ -16,6 +16,8 @@ jobs:
     steps:
       - name: Checkout source code
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -26,6 +28,51 @@ jobs:
         run: |
           pip install -r requirements.txt
           pip install -r requirements-dev.txt
+
+      - name: Scan source code and dependencies
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          format: json
+          output: filesystem-report.json
+          exit-code: '1'    
+
+      - name: Upload filesystem scan report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: filesystem-scan-report
+          path: filesystem-report.json
+
+      - name: Scan Terraform security policies
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          scan-type: config
+          scan-ref: terraform/
+          severity: HIGH,CRITICAL
+          format: json
+          output: iac-report.json
+          exit-code: '1'
+
+      - name: Upload IaC scan report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iac-scan-report
+          path: iac-report.json    
+
+      - name: Validate secret injection
+        env:
+          APP_SECRET: ${{ secrets.APP_SECRET }}
+        run: |
+          if [ -z "$APP_SECRET" ]; then
+            echo "Required secret is missing"
+            exit 1
+          fi
+          echo "Secret injected successfully"    
 
       - name: Lint check
         run: python -m ruff check app tests
@@ -61,13 +108,32 @@ jobs:
     steps:
       - name: Checkout source code
         uses: actions/checkout@v4
-
+        with:
+          persist-credentials: false
+ 
       - name: Set image name
         run: |
           echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_SHA}" >> "$GITHUB_ENV"
 
       - name: Build Docker image
         run: docker build -t "$IMAGE" .
+
+      - name: Scan Docker image
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          scan-type: image
+          image-ref: ${{ env.IMAGE }}
+          severity: HIGH,CRITICAL
+          format: json
+          output: image-report.json
+          exit-code: '1'
+
+      - name: Upload image scan report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: image-scan-report
+          path: image-report.json
 
       - name: Login to GHCR
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
