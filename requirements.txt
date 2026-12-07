@@ -1,0 +1,3 @@
+fastapi==0.165.2
+uvicorn==0.34.2
+starlette==1.10.0
