@@ -1,65 +1,154 @@
-# Rollback Procedure
 
-## Objective
+# Deployment Recovery and Rollback Plan
 
-Restore the last successfully deployed application version if a new release fails.
+## 1. Objective
 
-## Known-good release
+Restore application availability when a deployment fails and verify that the application is functioning correctly after recovery.
 
-The following commit SHA has successfully passed the quality checks, build, publishing and deployment stages:
+## 2. Recovery Triggers
 
-`addd1e045e87df9c3821ecf4ddede399d699221b`
+Initiate recovery when:
 
-## Recovery commands
+- The application container fails to start.
+- Application health checks fail.
+- Functional smoke tests fail.
+- The application becomes unavailable after deployment.
 
-### 1. Pull the known-good image
+## 3. Recovery Strategy
+
+Docker images are stored in GitHub Container Registry (GHCR) and tagged using the Git commit SHA.
+
+The pipeline demonstrates deployment recovery by restoring a known-good Docker image after a simulated container failure.
+
+## 4. Automated Recovery Process
+
+The GitHub Actions workflow performs the following steps:
+
+1. Pull and deploy the published Docker image.
+2. Verify application health and functionality.
+3. Remove the running container.
+4. Simulate a failed deployment.
+5. Confirm that the failed container exits with code 1.
+6. Remove the failed container.
+7. Redeploy the known-good image.
+8. Execute health and functional smoke tests.
+9. Generate recovery evidence.
+
+## 5. Manual Rollback Procedure
+
+Identify a previously verified image using its Git commit SHA.
+
+Set the image name:
 
 ```bash
-docker pull ghcr.io/anitharesolence/production-web-api:addd1e045e87df9c3821ecf4ddede399d699221b
+IMAGE=ghcr.io/anitharesolence/secure-resilient-release-pipeline:<known-good-commit-sha>
 ```
 
-### 2. Remove the failed container
+Authenticate to GHCR if required.
+
+Pull the known-good image:
+
+```bash
+docker pull "$IMAGE"
+```
+
+Remove the failed container:
 
 ```bash
 docker rm -f production-web-api
 ```
 
-### 3. Deploy the known-good version
+Deploy the known-good image:
 
 ```bash
-docker run -d --name production-web-api \
-  -p 8000:8000 \
-  ghcr.io/anitharesolence/production-web-api:addd1e045e87df9c3821ecf4ddede399d699221b
+docker run -d \
+  --name production-web-api \
+  --memory 256m \
+  --cpus 0.5 \
+  --cap-drop ALL \
+  --security-opt no-new-privileges \
+  -p 127.0.0.1:8000:8000 \
+  "$IMAGE"
 ```
 
-### 4. Verify recovery
+## 6. Recovery Validation
+
+Check container status:
 
 ```bash
 docker ps
-docker logs production-web-api
-curl --fail http://localhost:8000/health
-curl --fail "http://localhost:8000/add?a=10&b=20"
 ```
 
-Expected responses:
+Check application logs:
+
+```bash
+docker logs production-web-api
+```
+
+Verify application health:
+
+```bash
+curl --fail --retry 10 \
+  --retry-all-errors --retry-delay 3 \
+  http://localhost:8000/health
+```
+
+Expected response:
 
 ```json
 {"status":"ok"}
+```
+
+Verify application functionality:
+
+```bash
+curl --fail "http://localhost:8000/add?a=10&b=20"
+```
+
+Expected response:
+
+```json
 {"result":30}
 ```
 
-Wait until the application is ready before executing the smoke tests.
+## 7. Recovery Success Criteria
 
-## Recovery policy
+- Container is running.
+- Health endpoint returns HTTP 200.
+- Functional endpoint returns the expected result.
+- Recovery evidence is generated.
+- Application availability is restored.
 
-- Use the last successfully deployed image.
-- Use commit SHA tags instead of the latest tag.
-- Do not rebuild the previous release.
-- Verify application health after rollback.
-- Authenticate to GHCR if the package is private.
+## 8. Recovery Evidence
 
-## Environment and validation
+GitHub Actions generates the following artifact:
 
-The automated test deployment uses a temporary GitHub-hosted runner. The above commands describe recovery on a Docker host.
+deployment-recovery-reports
 
-The known-good release has passed automated deployment and smoke tests. An actual rollback execution has not been performed.
+Files:
+
+- recovery-report.txt
+- container-status.txt
+- container-logs.txt
+
+Workflow execution history:
+
+https://github.com/anitharesolence/secure-resilient-release-pipeline/actions
+
+## 9. Limitations
+
+- Automated recovery is tested in a temporary GitHub Actions environment.
+- The demonstration restores the same known-good image after a simulated deployment failure.
+- Manual rollback between different image versions is documented but has not been tested.
+- The application is stateless and does not require database restoration.
+- Production recovery time and recovery point objectives have not been established.
+
+## 10. Recovery Status
+
+Automated deployment recovery: PASSED
+
+Application health verification: PASSED
+
+Functional smoke tests: PASSED
+
+Manual version rollback: DOCUMENTED, NOT TESTED

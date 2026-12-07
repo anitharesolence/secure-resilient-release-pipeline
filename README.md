@@ -1,73 +1,211 @@
-# Production Web API CI/CD
 
-## Business Objective
+# Secure and Resilient Release Pipeline
 
-Implement an automated CI/CD pipeline for a web API with source control, testing, quality gates, versioned artifact publishing and automated test deployment.
+## 1. Objective
 
-## Technologies Used
+Implement a secure CI/CD pipeline that detects exposed secrets, vulnerable dependencies, insecure container images and infrastructure misconfigurations. Demonstrate deployment recovery after a simulated failure.
 
-- Python and FastAPI
+## 2. Technologies Used
+
 - Git and GitHub
 - GitHub Actions
-- Pytest and Pytest-cov
-- Ruff
+- Python and FastAPI
 - Docker
 - GitHub Container Registry (GHCR)
+- Trivy
+- Terraform
+- GitHub Secrets
+- Pytest and Ruff
 
-## API Endpoints
+## 3. Pipeline Architecture
 
-| Endpoint | Purpose |
+### Quality Job
+- Install and validate dependencies
+- Validate secret injection
+- Perform lint checks
+- Execute unit tests
+- Enforce minimum 80% test coverage
+- Scan source code for exposed secrets
+- Scan dependency vulnerabilities
+- Validate Terraform security policies
+
+### Build Job
+- Build Docker image
+- Scan image vulnerabilities
+- Enforce vulnerability security gate
+- Scan image for exposed secrets
+- Publish approved image to GHCR
+
+### Deploy Job
+- Pull published Docker image
+- Deploy application
+- Perform smoke tests
+- Simulate deployment failure
+- Restore known-good image
+- Verify application recovery
+- Generate recovery evidence
+- Clean up test environment
+
+## 4. Pipeline Execution
+
+Pull Request:
+Quality -> Build
+
+Merge to Main:
+Quality -> Build -> Publish -> Deploy -> Recovery
+
+Deployment and image publishing are performed only on the main branch.
+
+## 5. Security Hardening
+
+- Secure secret injection using GitHub Secrets.
+- Disabled checkout credential persistence.
+- Non-root Docker container.
+- Operating system security updates.
+- Updated vulnerable Python dependencies.
+- Source code and container image scanning.
+- CPU and memory limits.
+- Restricted container capabilities.
+- Disabled container privilege escalation.
+- Job-level GitHub token permissions.
+- Docker image tagging using Git commit SHA.
+
+## 6. Security Gate Policy
+
+The pipeline blocks release when:
+
+- Exposed secrets are detected.
+- HIGH or CRITICAL vulnerabilities with available fixes are detected.
+- HIGH or CRITICAL IaC misconfigurations are detected.
+- Lint checks or application tests fail.
+- Test coverage falls below 80%.
+
+Unfixed vulnerabilities are retained in scan reports for risk review.
+
+## 7. Secret Management
+
+A repository secret named APP_SECRET is configured using GitHub Secrets.
+
+The pipeline injects the secret through an environment variable and validates its availability without printing its value.
+
+This demonstrates safe secret injection using a mock application secret.
+
+## 8. Infrastructure Policy Validation
+
+Terraform defines an AWS S3 bucket with:
+
+- Public access blocked.
+- Customer-managed KMS encryption.
+- Automatic KMS key rotation.
+- Bucket versioning enabled.
+
+Trivy scans the Terraform configuration for security misconfigurations.
+
+No actual AWS resources are provisioned.
+
+## 9. Security Findings and Corrective Actions
+
+| Issue | Corrective Action |
 |---|---|
-| `/health` | Application health check |
-| `/add?a=10&b=20` | Addition of two integers |
-| `/docs` | Swagger API documentation |
+| S3 encryption policy violation AWS-0132 | Configured customer-managed KMS encryption |
+| Vulnerable Starlette dependency | Upgraded FastAPI and Starlette |
+| Operating system vulnerabilities | Applied available OS package updates |
+| Trivy scanner compatibility issue | Retained working scanner version |
+| GHCR publishing permission failure | Updated repository workflow permissions |
 
-## CI/CD Pipeline
+Failed workflow runs are retained as evidence of security gate enforcement and troubleshooting.
 
-1. Checkout source code.
-2. Install dependencies.
-3. Perform lint checks.
-4. Execute automated tests.
-5. Enforce a minimum coverage of 80%.
-6. Upload test and coverage reports.
-7. Build the Docker image.
-8. Publish the commit-SHA-tagged image to GHCR.
-9. Deploy to the test environment.
-10. Execute smoke tests.
-11. Collect deployment logs and clean up.
+## 10. Deployment Recovery
 
-## Quality Gates
+The recovery process demonstrates the following:
 
-A failed lint check, test or coverage gate prevents the build and subsequent deployment.
+1. Deploy the known-good Docker image.
+2. Verify application health and functionality.
+3. Simulate deployment failure.
+4. Confirm the failed container exit code.
+5. Remove the failed container.
+6. Redeploy the known-good image.
+7. Verify application health and functionality.
+8. Generate recovery evidence.
 
-Artifact publishing and deployment are executed only on successful pushes to the main branch.
+## 11. Application Endpoints
 
-## Docker Best Practices
+| Endpoint | Expected Response |
+|---|---|
+| /health | {"status": "ok"} |
+| /add?a=10&b=20 | {"result": 30} |
 
-- Lightweight Python base image.
-- Non-root container user.
-- Health check configuration.
-- Commit-SHA-based image versioning.
-- Exclusion of unnecessary files using `.dockerignore`.
+## 12. Repository Structure
 
-## Test Environment
+    secure-resilient-release-pipeline/
+    ├── .github/
+    │   └── workflows/
+    │       └── ci-cd.yml
+    ├── app/
+    │   └── main.py
+    ├── tests/
+    │   └── test_main.py
+    ├── terraform/
+    │   └── main.tf
+    ├── Dockerfile
+    ├── requirements.txt
+    ├── requirements-dev.txt
+    ├── pyproject.toml
+    ├── .gitignore
+    ├── .dockerignore
+    ├── README.md
+    └── ROLLBACK.md
 
-The application is deployed to a temporary GitHub-hosted runner. Smoke tests verify the application before the container is removed.
+## 13. Evidence and Reports
 
-## Failure and Recovery Validation
+The following artifacts are generated by GitHub Actions:
 
-- An intentional test failure demonstrated that failed tests block the build.
-- The correct assertion was restored and the pipeline passed.
-- An initial deployment failed because of a connection reset during application startup.
-- The smoke test retry mechanism was improved.
-- The subsequent complete pipeline passed successfully.
+### quality-security-reports
+- Unit test results
+- Coverage reports
+- Dependency vulnerability report
+- IaC security report
 
-## Rollback
+### image-scan-report
+- Container image vulnerability report
 
-Refer to [ROLLBACK.md](ROLLBACK.md) for recovery instructions using the last successfully deployed image.
+### deployment-recovery-reports
+- Recovery report
+- Container status
+- Container logs
 
-Rollback instructions are documented but an actual rollback has not been executed.
+Secret scanning results are available in the workflow execution logs.
 
-## Repository
+## 14. Limitations and Risk Exceptions
 
-https://github.com/anitharesolence/production-web-api
+- Unfixed vulnerabilities require security risk review before production release.
+- Trivy v0.70.0 is used for compatibility. Some newer security policies may not be evaluated.
+- Secret injection is demonstrated using a mock secret.
+- Filesystem secret scanning does not cover the complete Git history.
+- Deployment recovery is demonstrated in a temporary GitHub Actions environment.
+- Recovery restores the same known-good image rather than rolling back between different releases.
+- No actual cloud infrastructure or database backup and restore is performed.
+
+## 15. Implementation Status
+
+- Quality job: Passed
+- Build job: Passed
+- Security policy gates: Passed
+- Docker image publishing: Passed
+- Deployment job: Passed
+- Deployment recovery: Passed
+
+The technical demonstration is completed successfully.
+
+Production release approval remains subject to security risk review.
+
+## 16. Repository Links
+
+- Repository: https://github.com/anitharesolence/secure-resilient-release-pipeline
+- Pipeline: https://github.com/anitharesolence/secure-resilient-release-pipeline/actions
+
+## Author
+
+Anitha Kodamanchili
+
+FDE Intern - Resolence (People Tech Group)
