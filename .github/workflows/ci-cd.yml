@@ -37,8 +37,7 @@ jobs:
           scan-ref: .
           scanners: vuln,secret
           severity: HIGH,CRITICAL
-          format: json
-          output: filesystem-report.json
+          format: table
           exit-code: '1'  
           
 
