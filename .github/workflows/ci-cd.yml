@@ -1,4 +1,4 @@
-name: Production Web API CI/CD
+name: Secure and Resilient Release Pipeline
 
 on:
   pull_request:
